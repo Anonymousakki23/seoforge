@@ -220,7 +220,7 @@ def analyze_seo(url, status, html, headers, elapsed, final_url="", profile=""):
     else: add("Links","pass",f"{len(links)}: {len(internal)} int, {len(external)} ext",8)
     if not r["meta"].get("viewport"): add("Viewport","warning","Missing",0)
     else: add("Viewport","pass","Present",10)
-    if url.startswith("https://"): add("HTTPS","pass","Yes",10)
+    if (final_url or url).startswith("https://"): add("HTTPS","pass","Yes",10)
     else: add("HTTPS","error","No HTTPS!",0)
     rt = elapsed*1000
     if rt>3000: add("Speed","error",f"{round(rt)}ms",2)
@@ -357,7 +357,7 @@ async def check_domain_authority(url, session):
 
     soup = BeautifulSoup(html, "lxml")
     # Count signals
-    result["metrics"]["has_https"] = url.startswith("https://")
+    result["metrics"]["has_https"] = (final_url or url).startswith("https://")
     result["metrics"]["title_length"] = len((soup.find("title") or {}).get_text(strip=True) if soup.find("title") else "")
     result["metrics"]["has_meta_desc"] = bool(soup.find("meta", attrs={"name": re.compile("description", re.I)}))
     result["metrics"]["has_canonical"] = bool(soup.find("link", rel="canonical"))
