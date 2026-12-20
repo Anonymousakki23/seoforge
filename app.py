@@ -518,6 +518,9 @@ from aiohttp import web
 async def handle_index(request):
     return web.Response(text=(BASE_DIR / "static" / "index.html").read_text(), content_type="text/html")
 
+async def handle_restaurant(request):
+    return web.Response(text=(BASE_DIR / "static" / "restaurant.html").read_text(), content_type="text/html")
+
 async def handle_analyze(request):
     data, err = await get_json(request)
     if err: return err
@@ -879,6 +882,7 @@ def main():
     app = web.Application(middlewares=[cors_middleware])
     app.on_startup.append(start_scheduler)
     app.router.add_get("/", handle_index)
+    app.router.add_get("/restaurant", handle_restaurant)
     app.router.add_post("/api/analyze", handle_analyze)
     app.router.add_post("/api/ai-fixes", handle_ai_fixes)
     app.router.add_post("/api/keywords", handle_keyword_research)

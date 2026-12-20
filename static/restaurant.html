@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEOForge · Restauracje — darmowy audyt</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--txt:#eef1f6;--mut:#9aa4b2;--acc:#ff7847;--grn:#3ecf8e;--yel:#f5c542;--red:#ff5c5c}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--txt)}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 20px 60px}
+header{display:flex;justify-content:space-between;align-items:center}
+.logo{font-weight:800;font-size:22px}.logo span{color:var(--acc)}.logo a{color:inherit;text-decoration:none}
+.pill{border:1px solid var(--line);border-radius:999px;padding:6px 14px;color:var(--mut);font-size:13px}
+h1{font-size:34px;line-height:1.15;margin:26px 0 8px}.sub{color:var(--mut);max-width:640px;line-height:1.5}
+.auditbar{display:flex;gap:10px;margin:24px 0;flex-wrap:wrap}
+.auditbar input{flex:1;min-width:260px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;color:var(--txt);font-size:15px}
+.btn{background:var(--acc);color:#14100d;border:0;border-radius:12px;padding:14px 22px;font-weight:700;cursor:pointer}
+.btn:disabled{opacity:.55;cursor:wait}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.score{font-size:52px;font-weight:800}.score small{font-size:18px;color:var(--mut)}
+.tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;padding:3px 9px;border-radius:999px;text-transform:uppercase;white-space:nowrap}
+.error{background:rgba(255,92,92,.15);color:var(--red)}.warning{background:rgba(245,197,66,.15);color:var(--yel)}.pass{background:rgba(62,207,142,.15);color:var(--grn)}
+.check{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:14px}
+.check:last-child{border:0}.check p{margin:3px 0 0;color:var(--mut);font-size:13px;line-height:1.45}
+h2{margin:36px 0 6px;font-size:22px}.price{font-size:40px;font-weight:800}.price small{font-size:15px;color:var(--mut);font-weight:400}
+ul{color:var(--mut);line-height:1.9;padding-left:18px;margin:10px 0}
+.note{color:var(--mut);font-size:13px;margin-top:28px;border-top:1px solid var(--line);padding-top:14px;line-height:1.6}
+.hidden{display:none}
+@media(max-width:640px){h1{font-size:27px}}
+</style></head><body><div class="wrap">
+<header><div class="logo"><a href="/">SEO<span>Forge</span></a> · Restauracje</div><div class="pill">Kraków · PL / EN</div></header>
+<h1>Twoja restauracja niewidoczna w Google?<br>Sprawdź w 2 minuty.</h1>
+<p class="sub">Free audit for Kraków restaurants: Google profile, menu, reservations, reviews and local SEO — with fixes you can paste in, not a 40-page PDF.</p>
+<div class="auditbar"><input id="url" placeholder="twojarestauracja.pl" aria-label="Restaurant website" onkeydown="if(event.key==='Enter')run()"><button class="btn" id="go" onclick="run()">Run free audit</button></div>
+<div id="err" class="card hidden" style="border-color:var(--red)"></div>
+<div id="results" class="hidden">
+  <div class="grid">
+    <div class="card"><div class="tag warning" id="host"></div><div class="score" id="score"></div><p style="color:var(--mut);line-height:1.5" id="verdict"></p></div>
+    <div class="card"><h3 style="margin-top:0">Top fixes</h3><div id="fixes"></div></div>
+    <div class="card"><h3 style="margin-top:0">Restaurant checks</h3><div id="rchecks"></div></div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3 style="margin-top:0">All checks</h3><div id="all"></div></div>
+</div>
+<h2>Then we handle it monthly</h2>
+<div class="grid">
+  <div class="card"><div class="price">199 zł<small> / month / location</small></div>
+  <ul><li>Review replies drafted — you approve in one tap</li><li>Weekly Google + Instagram posts from your menu</li><li>Monthly report: score, reviews, rankings</li><li>SEO fixes applied for you</li></ul></div>
+  <div class="card"><h3 style="margin-top:0">Owner view</h3>
+  <div class="check"><div>New Google review ★★★★★<p>Draft reply ready — Approve / Edit</p></div><span class="tag warning">1 tap</span></div>
+  <div class="check"><div>This week's post<p>Photo + caption ready</p></div><span class="tag warning">1 tap</span></div>
+  <div class="check"><div>Score trend<p>Tracked monthly</p></div><span class="tag pass">Report</span></div></div>
+</div>
+<p class="note">SEOForge for restaurants — Kraków first. Audit runs live against your homepage; nothing is stored from this page yet.</p>
+</div>
+<script>
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const REST=['Menu Link','Reservation Link','Tap to Call','Address on Page','Opening Hours','Google Maps / Profile Link','Social Links','Restaurant Schema','Online Ordering'];
+function row(c){return '<div class="check"><div>'+esc(c.name)+'<p>'+esc(c.message)+'</p></div><span class="tag '+esc(c.status)+'">'+esc(c.status)+'</span></div>'}
+async function run(){
+  const url=document.getElementById('url').value.trim(), btn=document.getElementById('go'), err=document.getElementById('err');
+  if(!url){err.textContent='Enter your restaurant website first.';err.classList.remove('hidden');return}
+  btn.disabled=true;btn.textContent='Auditing…';err.classList.add('hidden');
+  try{
+    const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,profile:'restaurant'})});
+    const d=await r.json();
+    if(d.error)throw new Error(d.error);
+    document.getElementById('host').textContent=d.final_url||d.url;
+    document.getElementById('score').innerHTML=d.score+'<small>/100</small>';
+    const fails=d.checks.filter(c=>c.status!=='pass');
+    document.getElementById('verdict').textContent=fails.length?fails.length+' things to fix. Start with the top fixes — each one is paste-ready or a one-line change.':'No issues found on the homepage. Next step: reviews and Google profile.';
+    document.getElementById('fixes').innerHTML=fails.slice().sort((a,b)=>(a.score/a.max)-(b.score/b.max)).slice(0,5).map(row).join('')||'<p style="color:var(--mut)">Nothing to fix.</p>';
+    document.getElementById('rchecks').innerHTML=d.checks.filter(c=>REST.includes(c.name)).map(row).join('');
+    document.getElementById('all').innerHTML=d.checks.map(row).join('');
+    document.getElementById('results').classList.remove('hidden');
+    document.getElementById('results').scrollIntoView({behavior:'smooth'});
+  }catch(e){err.textContent=e.message;err.classList.remove('hidden')}
+  btn.disabled=false;btn.textContent='Run free audit';
+}
+</script></body></html>
