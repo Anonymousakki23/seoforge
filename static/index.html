@@ -160,7 +160,7 @@ pre{background:var(--bg);border:1px solid var(--border);border-radius:8px;paddin
 <div class="container">
 <!-- AUDIT -->
 <div id="page-audit" class="section active">
-  <div class="card"><h3>🔍 SEO Audit</h3><div class="input-group"><input type="text" id="audit-url" placeholder="https://example.com" onkeydown="if(event.key==='Enter')runAudit()"><button class="btn" onclick="runAudit()">Analyze</button></div></div>
+  <div class="card"><h3>🔍 SEO Audit</h3><div class="input-group"><input type="text" id="audit-url" placeholder="https://example.com" onkeydown="if(event.key==='Enter')runAudit()"><label style="display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap"><input type="checkbox" id="audit-restaurant"> Restaurant</label><button class="btn" onclick="runAudit()">Analyze</button></div></div>
   <div id="audit-results" class="hidden">
     <div class="card" id="score-card"></div>
     <div class="tab-row" id="audit-tabs">
@@ -333,7 +333,7 @@ async function runAudit(){
   if(!url){toast('Please enter a URL','error');return}
   show('Analyzing '+url+'...');
   try{
-    cur.audit=await(f('/api/analyze',{url}));
+    cur.audit=await(f('/api/analyze',{url,profile:document.getElementById('audit-restaurant').checked?'restaurant':''}));
     if(cur.audit.error){toast(cur.audit.error,'error');hide();return}
     renderScore(cur.audit);
     renderChecks(cur.audit.checks);

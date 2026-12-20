@@ -34,15 +34,43 @@ STATIC_DIR = (BASE_DIR / "static").resolve()
 # ============================================================
 # SECURITY / REQUEST HELPERS
 # ============================================================
+FAKE_IP_NET = None
+try:
+    from ipaddress import ip_network
+    FAKE_IP_NET = ip_network("198.18.0.0/15")  # benchmarking range, used by fake-IP DNS
+except Exception:
+    pass
+
+def _proxy_configured():
+    return any(os.environ.get(k) for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"))
+
 def host_is_public(url):
-    """Reject URLs that resolve to non-public IPs (SSRF guard)."""
+    """Reject URLs that resolve to non-public IPs (SSRF guard).
+
+    Behind an egress proxy with fake-IP DNS (e.g. this VM), every public
+    hostname resolves into 198.18.0.0/15 and the actual fetch goes through
+    the proxy, so that range is allowed only when a proxy is configured.
+    IP literals, localhost and *.local are always blocked when non-global,
+    and any other non-global resolution is blocked regardless of proxy.
+    """
     try:
         host = urllib.parse.urlparse(url).hostname
         if not host:
             return False
+        host = host.rstrip(".").lower()
+        if host == "localhost" or host.endswith(".local") or host.endswith(".internal"):
+            return False
+        try:
+            return ip_address(host).is_global  # IP literal: no DNS involved
+        except ValueError:
+            pass
         for _fam, _typ, _proto, _cname, sockaddr in socket.getaddrinfo(host, None):
-            if not ip_address(sockaddr[0]).is_global:
-                return False
+            ip = ip_address(sockaddr[0])
+            if ip.is_global:
+                continue
+            if FAKE_IP_NET and ip in FAKE_IP_NET and _proxy_configured():
+                continue
+            return False
         return True
     except Exception:
         return False
@@ -113,7 +141,7 @@ async def fetch_url(url, session):
 # ============================================================
 # SEO ANALYZER
 # ============================================================
-def analyze_seo(url, status, html, headers, elapsed, final_url=""):
+def analyze_seo(url, status, html, headers, elapsed, final_url="", profile=""):
     soup = BeautifulSoup(html, "lxml") if html and status == 200 else None
     r = {"url":url,"final_url":final_url,"status_code":status,"response_time_ms":round(elapsed*1000),"content_length":len(html) if html else 0,"checks":[],"score":0,"meta":{},"timestamp":datetime.now().isoformat()}
     if not soup:
@@ -137,9 +165,17 @@ def analyze_seo(url, status, html, headers, elapsed, final_url=""):
     imgs = soup.find_all("img")
     no_alt = [i for i in imgs if not i.get("alt","").strip()]
     links = soup.find_all("a",href=True)
-    base = "/".join(url.split("/")[:3])
-    internal = [l for l in links if (l.get("href","") or "").startswith("/") or base in (l.get("href","") or "")]
-    external = [l for l in links if (l.get("href","") or "").startswith("http") and base not in (l.get("href","") or "")]
+    def _host(u):
+        h = urllib.parse.urlparse(u).hostname or ""
+        return h[4:] if h.startswith("www.") else h
+    site_host = _host(final_url or url)
+    internal, external = [], []
+    for l in links:
+        href = (l.get("href","") or "").strip()
+        if not href or href.startswith(("#","tel:","mailto:","javascript:")):
+            continue
+        lh = _host(urllib.parse.urljoin(final_url or url, href))
+        (internal if lh == site_host else external).append(l)
     word_count = len(soup.get_text().split())
     r["meta"].update({"word_count":word_count,"h1_count":len(h1s),"h1_text":h1s[0].get_text(strip=True)[:100] if h1s else "","heading_structure":{k:v for k,v in h_tags.items() if v>0},"total_images":len(imgs),"images_no_alt":len(no_alt),"total_links":len(links),"internal_links":len(internal),"external_links":len(external)})
 
@@ -156,14 +192,16 @@ def analyze_seo(url, status, html, headers, elapsed, final_url=""):
     elif len(d)<70: add("Meta Description","warning",f"Too short ({len(d)}). Aim 120-160.",5)
     elif len(d)>160: add("Meta Description","warning",f"Too long ({len(d)}).",7)
     else: add("Meta Description","pass",f"Good ({len(d)} chars)",10)
-    if not r["meta"]["canonical"]: add("Canonical URL","warning","Missing",3)
+    can = r["meta"]["canonical"]
+    if not can: add("Canonical URL","warning","Missing",3)
+    elif can.startswith("http://"): add("Canonical URL","warning","Canonical uses http://, should be https://",5)
     else: add("Canonical URL","pass","Set",10)
     if len(h1s)==0: add("H1 Tag","error","No H1",0)
     elif len(h1s)>1: add("H1 Tag","warning",f"Multiple H1 ({len(h1s)})",5)
     else: add("H1 Tag","pass",f"H1: \"{h1s[0].get_text(strip=True)[:80]}\"",10)
     og_needed=["og:title","og:description","og:image","og:url"]
     og_found=[o for o in og_needed if o in og_tags]
-    if len(og_found)<4: add("Open Graph","warning",f"Missing: {', '.join([o for o in og_needed if o not in og_tags])}",max(0,10-len(og_needed)*3))
+    if len(og_found)<4: add("Open Graph","warning",f"Missing: {', '.join([o for o in og_needed if o not in og_tags])}",round(10*len(og_found)/len(og_needed)))
     else: add("Open Graph","pass","All OG present",10)
     if not tw_tags: add("Twitter Card","warning","Missing",2)
     else: add("Twitter Card","pass",f"Present ({len(tw_tags)})",10)
@@ -191,6 +229,33 @@ def analyze_seo(url, status, html, headers, elapsed, final_url=""):
     if word_count<300: add("Content","warning",f"{word_count} words. Aim 1000+.",4)
     elif word_count<1000: add("Content","warning",f"{word_count} words. Aim 1000+.",7)
     else: add("Content","pass",f"{word_count} words",10)
+
+    if profile == "restaurant":
+        r["profile"] = "restaurant"
+        hrefs = [(l.get("href","") or "") for l in links]
+        link_text = " ".join((l.get_text(" ", strip=True) + " " + (l.get("href","") or "")) for l in links).lower()
+        page_text = soup.get_text(" ", strip=True)
+        def rcheck(name, ok, ok_msg, bad_msg, warn_score=2):
+            add(name, "pass" if ok else "warning", ok_msg if ok else bad_msg, 10 if ok else warn_score)
+        rcheck("Menu Link", bool(re.search(r"\b(menu|karta dań|jadłospis)\b", link_text)),
+               "Menu linked from homepage", "No menu link found on homepage")
+        rcheck("Reservation Link", bool(re.search(r"rezerw|reserv|book|mojstolik|thefork|opentable|dish\.co", link_text)),
+               "Reservation link present", "No reservation/booking link found")
+        rcheck("Tap to Call", any(h.startswith("tel:") for h in hrefs),
+               "tel: link present", "No tap-to-call (tel:) link; phone is plain text or missing")
+        rcheck("Address on Page", bool(re.search(r"\b\d{2}-\d{3}\b", page_text)),
+               "Postal code/address found", "No postal-code address found on homepage")
+        rcheck("Opening Hours", bool(re.search(r"godziny otwarcia|opening hours|\b\d{1,2}[:.]\d{2}\s*[-–]\s*\d{1,2}[:.]\d{2}\b", page_text, re.I)),
+               "Opening hours found", "No opening hours found on homepage")
+        rcheck("Google Maps / Profile Link", bool(re.search(r"google\.[a-z.]+/maps|maps\.app\.goo|goo\.gl/maps|g\.page", link_text)),
+               "Google Maps/profile linked", "No Google Maps/Business Profile link")
+        rcheck("Social Links", bool(re.search(r"facebook\.com|instagram\.com|tiktok\.com", link_text)),
+               "Social profile linked", "No Facebook/Instagram link found")
+        schema_text = " ".join(r["meta"].get("jsonld") or [])
+        rcheck("Restaurant Schema", bool(re.search(r'"@type"\s*:\s*"(Restaurant|LocalBusiness|FoodEstablishment|CafeOrCoffeeShop|BarOrPub)"', schema_text)),
+               "Restaurant/LocalBusiness schema present", "No Restaurant schema; Google cannot read cuisine, hours, price range", warn_score=0)
+        rcheck("Online Ordering", bool(re.search(r"zamów|order online|pyszne|glovo|wolt|ubereats|uber eats|bolt food", link_text)),
+               "Online ordering linked", "No online-ordering link found", warn_score=4)
 
     total_score = sum(c.get("score",0) for c in r["checks"])
     total_max = sum(c.get("max",10) for c in r["checks"])
@@ -464,7 +529,7 @@ async def handle_analyze(request):
     async with aiohttp.ClientSession(trust_env=True) as session:
         status, html, headers, final_url = await fetch_url(url, session)
     elapsed = time.time()-start
-    return web.json_response(analyze_seo(url, status, html, headers, elapsed, final_url))
+    return web.json_response(analyze_seo(url, status, html, headers, elapsed, final_url, profile=data.get("profile","")))
 
 async def handle_ai_fixes(request):
     data, err = await get_json(request)
