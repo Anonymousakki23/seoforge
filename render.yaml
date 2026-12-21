@@ -4,6 +4,9 @@ services:
     runtime: docker
     plan: free
     envVars:
+      # Required: admin routes (email/GSC/schedules) stay disabled without it.
+      - key: SEOFORGE_ADMIN_TOKEN
+        sync: false
       - key: OMNIROUTE_URL
         sync: false
       - key: OMNIROUTE_MODEL

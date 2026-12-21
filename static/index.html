@@ -285,10 +285,12 @@ function closeModal(){document.getElementById('modal-overlay').style.display='no
 document.getElementById('modal-overlay').addEventListener('click',function(e){if(e.target===this)closeModal()});
 
 // API fetch with proper error handling
-async function f(url,body){
+function adminHeaders(){const t=sessionStorage.getItem("seoforge_admin_token");return t?{'X-Admin-Token':t}:{}}
+async function f(url,body,retried){
   const target=API_BASE+url;
   try{
-    const r=await fetch(target,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const r=await fetch(target,{method:'POST',headers:{'Content-Type':'application/json',...adminHeaders()},body:JSON.stringify(body)});
+    if(r.status===401&&!retried){const t=prompt('Admin token required:');if(t){sessionStorage.setItem("seoforge_admin_token",t);return f(url,body,true)}}
     const text=await r.text();
     if(!r.ok) throw new Error('Server error '+r.status+': '+text.substring(0,200));
     try{return JSON.parse(text)}catch(e){throw new Error('Invalid response: '+text.substring(0,200))}
@@ -299,10 +301,11 @@ async function f(url,body){
     throw e;
   }
 }
-async function fg(url){
+async function fg(url,retried){
   const target=API_BASE+url;
   try{
-    const r=await fetch(target);
+    const r=await fetch(target,{headers:adminHeaders()});
+    if(r.status===401&&!retried){const t=prompt('Admin token required:');if(t){sessionStorage.setItem("seoforge_admin_token",t);return fg(url,true)}}
     const text=await r.text();
     if(!r.ok) throw new Error('Server error '+r.status+': '+text.substring(0,200));
     try{return JSON.parse(text)}catch(e){throw new Error('Invalid response: '+text.substring(0,200))}
@@ -316,12 +319,14 @@ async function fg(url){
 
 // SETTINGS
 function openSettingsModal(){
-  showModal('<h3>⚙️ API Settings</h3><p style="font-size:12px;color:var(--muted);margin-bottom:12px">Enter your backend server URL. Leave empty if accessing from the same server.</p><div class="cfg-row"><label style="width:80px">API URL</label><input type="text" id="settings-api" value="'+esc(API_BASE)+'" placeholder="https://your-tunnel.trycloudflare.com"></div><div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button><button class="btn" onclick="saveSettings()">Save</button></div>');
+  showModal('<h3>⚙️ API Settings</h3><p style="font-size:12px;color:var(--muted);margin-bottom:12px">Enter your backend server URL. Leave empty if accessing from the same server.</p><div class="cfg-row"><label style="width:80px">API URL</label><input type="text" id="settings-api" value="'+esc(API_BASE)+'" placeholder="https://your-tunnel.trycloudflare.com"></div><div class="cfg-row"><label style="width:80px">Admin token</label><input type="password" id="settings-token" placeholder="For email / GSC / schedules"></div><div class="modal-actions"><button class="btn-outline" onclick="closeModal()">Cancel</button><button class="btn" onclick="saveSettings()">Save</button></div>');
 }
 function saveSettings(){
   const val=document.getElementById('settings-api').value.trim();
   API_BASE=val;
   localStorage.setItem("seoforge_api",val);
+  const tok=document.getElementById('settings-token').value.trim();
+  if(tok)sessionStorage.setItem("seoforge_admin_token",tok);
   document.getElementById('backend-banner').style.display='none';
   closeModal();
   toast('API URL set to: '+(val||'(same server)'),'success');

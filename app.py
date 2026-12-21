@@ -1,4 +1,4 @@
-import aiohttp, asyncio, json, os, re, socket, time, urllib.parse
+import aiohttp, asyncio, hmac, json, os, re, socket, time, urllib.parse
 from html import escape, unescape
 from collections import Counter
 from pathlib import Path
@@ -857,7 +857,8 @@ async def handle_email_config(request):
         return web.json_response(test)
     cfg["enabled"] = bool(cfg.get("smtp_host"))
     email_save(cfg)
-    return web.json_response({"ok": True, "config": cfg})
+    safe = {k: v for k, v in cfg.items() if k != "smtp_pass"}
+    return web.json_response({"ok": True, "config": safe})
 
 async def handle_email_get_config(request):
     cfg = email_cfg()
@@ -921,7 +922,7 @@ async def handle_gsc_callback(request):
         cfg["configured"] = True
         gsc_save(cfg)
         return web.Response(text="<h2 style='color:#22c55e'>✅ Google Search Console connected!</h2><p>You can close this tab and return to SEOForge.</p>", content_type="text/html")
-    return web.Response(text=f"<h2>❌ Error: {result.get('error','Unknown')}</h2>", content_type="text/html")
+    return web.Response(text=f"<h2>❌ Error: {escape(str(result.get('error','Unknown')))}</h2>", content_type="text/html")
 
 async def handle_gsc_auth_url(request):
     url = get_auth_url()
@@ -953,8 +954,13 @@ async def handle_gsc_sitemaps(request):
 
 
 ADMIN_TOKEN = os.environ.get("SEOFORGE_ADMIN_TOKEN", "")
+ALLOW_UNAUTH_ADMIN = os.environ.get("SEOFORGE_ALLOW_UNAUTH_ADMIN", "") == "1"
 ALLOWED_ORIGIN = os.environ.get("SEOFORGE_ALLOWED_ORIGIN", "")
-ADMIN_PATHS = ("/api/email/", "/api/gsc/config", "/api/schedule/add", "/api/schedule/run")
+# Everything that reads/writes his config, mail, GSC data, schedules or history.
+# Only the GSC OAuth callback is exempt (Google redirects the browser there).
+ADMIN_PATHS = ("/api/email/", "/api/gsc/", "/api/schedule/", "/api/scan-history")
+def _is_admin_path(path):
+    return path.startswith(ADMIN_PATHS) and path != "/api/gsc/callback"
 _rate = {}
 def _rate_ok(ip, path):
     limit = 6 if path in ("/api/crawl", "/api/bulk", "/api/sitemap") or path.startswith("/api/ai") else 40
@@ -969,7 +975,10 @@ def _rate_ok(ip, path):
 async def cors_middleware(request, handler):
     if request.path.startswith("/api/") and not _rate_ok(request.remote or "?", request.path):
         resp = web.json_response({"error": "Rate limit exceeded, retry in a minute"}, status=429)
-    elif ADMIN_TOKEN and request.path.startswith(ADMIN_PATHS) and request.headers.get("X-Admin-Token") != ADMIN_TOKEN:
+    elif _is_admin_path(request.path) and not ALLOW_UNAUTH_ADMIN and not ADMIN_TOKEN:
+        # Fail closed: hosting without a token must not expose admin routes.
+        resp = web.json_response({"error": "Admin disabled: set SEOFORGE_ADMIN_TOKEN"}, status=503)
+    elif _is_admin_path(request.path) and ADMIN_TOKEN and not hmac.compare_digest(request.headers.get("X-Admin-Token", ""), ADMIN_TOKEN):
         resp = web.json_response({"error": "Admin token required"}, status=401)
     elif request.method == "OPTIONS":
         resp = web.Response(status=204)
