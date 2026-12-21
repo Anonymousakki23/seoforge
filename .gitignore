@@ -11,3 +11,4 @@ email_config.json
 email_schedule.json
 scans/
 schedule.json
+.venv/

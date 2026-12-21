@@ -134,7 +134,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 async def fetch_url(url, session):
     try:
         async with session.get(url, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=15), allow_redirects=True) as resp:
-            return resp.status, await resp.text(), dict(resp.headers), str(resp.url)
+            return resp.status, await resp.text(errors="replace"), dict(resp.headers), str(resp.url)
     except Exception as e:
         return 0, str(e), {}, url
 
@@ -729,8 +729,8 @@ async def handle_sitemap(request):
             batch = []
             while queue and len(batch) < 5:
                 u = queue.pop(0)
-                if u not in seen:
-                    seen.add(u); batch.append(u)
+                if _norm(u) not in seen:
+                    seen.add(_norm(u)); batch.append(u)
             for u, status, html in await asyncio.gather(*[crawl_one(u) for u in batch]):
                 if status == 200 and html:
                     pages.append(u)
@@ -748,6 +748,75 @@ async def handle_sitemap(request):
         xml.append(f"  <url><loc>{escape(p)}</loc><lastmod>{today}</lastmod></url>")
     xml.append("</urlset>")
     return web.Response(text="\n".join(xml), content_type="application/xml")
+
+
+# ============================================================
+# MULTI-PAGE CRAWL + BROKEN LINKS (bounded same-domain BFS)
+# ============================================================
+async def handle_crawl(request):
+    data, err = await get_json(request)
+    if err: return err
+    url = data.get("url","").strip()
+    if not url: return web.json_response({"error":"URL required"})
+    if not url.startswith("http"): url = "https://"+url
+    if not host_is_public(url): return web.json_response(SSRF_ERROR, status=400)
+    limit = max(1, min(int(data.get("limit", 50) or 50), 50))
+    profile = data.get("profile","")
+    def _h(u):
+        h = urllib.parse.urlparse(u).hostname or ""
+        return h[4:] if h.startswith("www.") else h
+    base_host = _h(url)
+    def _norm(u):
+        p = urllib.parse.urlparse(u)
+        return urllib.parse.urlunparse((p.scheme, _h(u), p.path.rstrip("/") or "/", "", p.query, ""))
+    seen, queue, pages, broken = set(), [url], [], []
+    sem = asyncio.Semaphore(5)
+    async with aiohttp.ClientSession(trust_env=True) as session:
+        async def crawl_one(u):
+            async with sem:
+                start = time.time()
+                status, html, headers, final_url = await fetch_url(u, session)
+                return u, status, html, headers, final_url, time.time()-start
+        while queue and len(seen) < limit:
+            batch = []
+            while queue and len(batch) < 5 and len(seen) < limit:
+                u = queue.pop(0)
+                if _norm(u) not in seen:
+                    seen.add(_norm(u)); batch.append(u)
+            for u, status, html, headers, final_url, elapsed in await asyncio.gather(*[crawl_one(u) for u in batch]):
+                if status >= 400 or status == 0:
+                    broken.append({"url": u, "status": status})
+                    continue
+                if "html" not in headers.get("Content-Type","text/html"):
+                    continue
+                r = analyze_seo(u, status, html, headers, elapsed, final_url,
+                                profile=profile if u == url else "")
+                pages.append({"url": u, "final_url": final_url, "status": status,
+                              "score": r["score"], "title": r["meta"].get("title",""),
+                              "description": r["meta"].get("description",""),
+                              "word_count": r["meta"].get("word_count",0),
+                              "issues": [c["name"] for c in r["checks"] if c["status"] != "pass"]})
+                if status == 200 and html:
+                    soup = BeautifulSoup(html, "lxml")
+                    for a in soup.find_all("a", href=True):
+                        link = urllib.parse.urljoin(final_url or u, a["href"].split("#")[0])
+                        p = urllib.parse.urlparse(link)
+                        if p.scheme in ("http","https") and _h(link) == base_host and _norm(link) not in seen:
+                            # skip assets
+                            if re.search(r"\.(jpg|jpeg|png|gif|webp|svg|pdf|zip|css|js|ico|mp4)$", p.path, re.I):
+                                continue
+                            queue.append(link)
+    titles = {}
+    for p in pages:
+        if p["title"]: titles.setdefault(p["title"], []).append(p["url"])
+    dup_titles = [{"title": t, "urls": us} for t, us in titles.items() if len(us) > 1]
+    return web.json_response({
+        "url": url, "pages_crawled": len(pages), "limit": limit,
+        "avg_score": round(sum(p["score"] for p in pages)/len(pages)) if pages else 0,
+        "broken_links": broken, "duplicate_titles": dup_titles,
+        "missing_title": [p["url"] for p in pages if not p["title"]],
+        "missing_description": [p["url"] for p in pages if not p["description"]],
+        "pages": sorted(pages, key=lambda p: p["score"])})
 
 
 # EMAIL + GSC SERVICES (same directory; no path hacks needed)
@@ -891,6 +960,7 @@ def main():
     app.router.add_post("/api/robots-generate", handle_robots_generate)
     app.router.add_post("/api/schema-generate", handle_schema_generate)
     app.router.add_post("/api/sitemap", handle_sitemap)
+    app.router.add_post("/api/crawl", handle_crawl)
     app.router.add_post("/api/bulk", handle_bulk_analyze)
     app.router.add_post("/api/page-speed", handle_page_speed)
     app.router.add_post("/api/social-preview", handle_social_preview)
