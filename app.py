@@ -79,8 +79,13 @@ SSRF_ERROR = {"error": "URL resolves to a private/internal address and is blocke
 
 async def get_json(request):
     """Parse JSON body; returns (data, None) or (None, error_response)."""
+    if request.content_length and request.content_length > 262144:
+        return None, web.json_response({"error": "Body too large"}, status=413)
     try:
-        return await request.json(), None
+        data = await request.json()
+        if not isinstance(data, dict):
+            return None, web.json_response({"error": "JSON object required"}, status=400)
+        return data, None
     except Exception:
         return None, web.json_response({"error": "Invalid JSON body"}, status=400)
 
@@ -132,9 +137,24 @@ async def ai_json(prompt):
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"}
 
 async def fetch_url(url, session):
+    # Manual redirects: re-run SSRF guard on every hop (a public URL must
+    # not redirect into a private address). Body capped at 2 MB.
     try:
-        async with session.get(url, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=15), allow_redirects=True) as resp:
-            return resp.status, await resp.text(errors="replace"), dict(resp.headers), str(resp.url)
+        current = url
+        for _ in range(6):
+            if urllib.parse.urlparse(current).scheme not in ("http", "https") or not host_is_public(current):
+                return 0, "Blocked redirect to non-public address", {}, current
+            async with session.get(current, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=15), allow_redirects=False) as resp:
+                if resp.status in (301, 302, 303, 307, 308) and resp.headers.get("Location"):
+                    current = urllib.parse.urljoin(current, resp.headers["Location"])
+                    continue
+                body = b""
+                async for chunk in resp.content.iter_chunked(65536):
+                    body += chunk
+                    if len(body) > 2_000_000:
+                        break
+                return resp.status, body.decode(resp.charset or "utf-8", errors="replace"), dict(resp.headers), str(resp.url)
+        return 0, "Too many redirects", {}, current
     except Exception as e:
         return 0, str(e), {}, url
 
@@ -333,7 +353,7 @@ def generate_pdf_report(results, fixes=None):
         story.append(Paragraph("SEO Summary", styles["Heading1"]))
         story.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#00d4ff")))
         story.append(Spacer(1, 8))
-        story.append(Paragraph(fixes["seo_report"], styles["Normal"]))
+        story.append(Paragraph(escape(str(fixes["seo_report"])), styles["Normal"]))
 
     doc.build(story)
     return buf.getvalue()
@@ -932,15 +952,37 @@ async def handle_gsc_sitemaps(request):
     return web.json_response(result)
 
 
+ADMIN_TOKEN = os.environ.get("SEOFORGE_ADMIN_TOKEN", "")
+ALLOWED_ORIGIN = os.environ.get("SEOFORGE_ALLOWED_ORIGIN", "")
+ADMIN_PATHS = ("/api/email/", "/api/gsc/config", "/api/schedule/add", "/api/schedule/run")
+_rate = {}
+def _rate_ok(ip, path):
+    limit = 6 if path in ("/api/crawl", "/api/bulk", "/api/sitemap") or path.startswith("/api/ai") else 40
+    now = time.time()
+    hits = [t for t in _rate.get((ip, limit), []) if now - t < 60]
+    if len(hits) >= limit:
+        return False
+    hits.append(now); _rate[(ip, limit)] = hits
+    return True
+
 @web.middleware
 async def cors_middleware(request, handler):
-    if request.method == "OPTIONS":
+    if request.path.startswith("/api/") and not _rate_ok(request.remote or "?", request.path):
+        resp = web.json_response({"error": "Rate limit exceeded, retry in a minute"}, status=429)
+    elif ADMIN_TOKEN and request.path.startswith(ADMIN_PATHS) and request.headers.get("X-Admin-Token") != ADMIN_TOKEN:
+        resp = web.json_response({"error": "Admin token required"}, status=401)
+    elif request.method == "OPTIONS":
         resp = web.Response(status=204)
     else:
         resp = await handler(request)
-    resp.headers["Access-Control-Allow-Origin"] = "*"
-    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+    if ALLOWED_ORIGIN:
+        resp.headers["Access-Control-Allow-Origin"] = ALLOWED_ORIGIN
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-Token"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     return resp
 
 async def start_scheduler(app):

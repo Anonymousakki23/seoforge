@@ -8,6 +8,8 @@ from email.mime.text import MIMEText
 from email.mime.base import MIMEBase
 from email import encoders
 from pathlib import Path
+from html import escape
+import re
 from datetime import datetime
 
 DATA_DIR = Path(os.environ.get("SEOFORGE_DATA_DIR", Path(__file__).resolve().parent / "data"))
@@ -27,6 +29,9 @@ def send_email(to, subject, html_body, pdf_bytes=None, pdf_name="seo-report.pdf"
     if not cfg.get("enabled") or not cfg.get("smtp_host"):
         return {"ok": False, "error": "Email not configured. Set SMTP settings first."}
 
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", str(to or "")):
+        return {"ok": False, "error": "Invalid recipient email"}
+    subject = re.sub(r"[\r\n]+", " ", str(subject))
     msg = MIMEMultipart("mixed")
     msg["From"] = f"{cfg.get('from_name','SEOForge')} <{cfg['from_email']}>"
     msg["To"] = to
@@ -72,7 +77,7 @@ def build_report_html(results, fixes=None):
 
 <div style="background:linear-gradient(135deg,#00d4ff,#7c3aed);padding:24px;text-align:center">
 <h1 style="color:#fff;margin:0;font-size:24px">🔍 SEO Audit Report</h1>
-<p style="color:rgba(255,255,255,.8);margin:4px 0 0;font-size:14px">{results.get('url','')}</p>
+<p style="color:rgba(255,255,255,.8);margin:4px 0 0;font-size:14px">{escape(str(results.get('url','')))}</p>
 </div>
 
 <div style="padding:24px;text-align:center">
@@ -94,19 +99,19 @@ def build_report_html(results, fixes=None):
 
 <div style="padding:0 24px 24px">
 <h3 style="color:#00d4ff;font-size:14px;margin-bottom:8px">📋 Check Results</h3>
-{"".join(f'<div style="padding:6px 0;border-bottom:1px solid #2a2d3a;font-size:12px"><span style="color:{"#22c55e" if c["status"]=="pass" else "#eab308" if c["status"]=="warning" else "#ef4444"};font-weight:600">{"✅" if c["status"]=="pass" else "⚠️" if c["status"]=="warning" else "❌"} {c["name"]}</span><br><span style="color:#71717a">{c["message"][:100]}</span></div>' for c in checks)}
+{"".join(f'<div style="padding:6px 0;border-bottom:1px solid #2a2d3a;font-size:12px"><span style="color:{"#22c55e" if c["status"]=="pass" else "#eab308" if c["status"]=="warning" else "#ef4444"};font-weight:600">{"✅" if c["status"]=="pass" else "⚠️" if c["status"]=="warning" else "❌"} {escape(str(c["name"]))}</span><br><span style="color:#71717a">{escape(str(c["message"])[:100])}</span></div>' for c in checks)}
 </div>"""
 
     if fixes and fixes.get("fixes"):
         html += f"""<div style="padding:0 24px 24px">
 <h3 style="color:#00d4ff;font-size:14px;margin-bottom:8px">🤖 AI Fixes</h3>
-{"".join(f'<div style="padding:8px;margin-bottom:6px;background:#0f1117;border-radius:6px;border-left:3px solid {"#ef4444" if f.get("priority")=="high" else "#eab308"}"><b style="font-size:12px;color:#e4e4e7">{f.get("title","")}</b><br><span style="color:#71717a;font-size:11px">{f.get("description","")[:120]}</span></div>' for f in fixes["fixes"][:5])}
+{"".join(f'<div style="padding:8px;margin-bottom:6px;background:#0f1117;border-radius:6px;border-left:3px solid {"#ef4444" if f.get("priority")=="high" else "#eab308"}"><b style="font-size:12px;color:#e4e4e7">{escape(str(f.get("title","")))}</b><br><span style="color:#71717a;font-size:11px">{escape(str(f.get("description",""))[:120])}</span></div>' for f in fixes["fixes"][:5])}
 </div>"""
 
     if fixes and fixes.get("seo_report"):
         html += f"""<div style="padding:0 24px 24px">
 <h3 style="color:#00d4ff;font-size:14px;margin-bottom:8px">📊 SEO Summary</h3>
-<p style="color:#71717a;font-size:13px;line-height:1.6">{fixes["seo_report"]}</p>
+<p style="color:#71717a;font-size:13px;line-height:1.6">{escape(str(fixes["seo_report"]))}</p>
 </div>"""
 
     html += f"""<div style="padding:16px 24px;background:#0f1117;text-align:center;border-radius:0 0 12px 12px">

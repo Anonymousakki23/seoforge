@@ -345,9 +345,9 @@ async function runAudit(){
   hide();
 }
 function renderScore(r){document.getElementById('score-card').innerHTML='<div class="score-ring" style="border:3px solid '+sc(r.score)+';color:'+sc(r.score)+'">'+r.score+'</div><div class="meta-row"><div class="meta-pill"><div class="lbl">Status</div><div class="val">'+r.status_code+'</div></div><div class="meta-pill"><div class="lbl">Speed</div><div class="val">'+r.response_time_ms+'ms</div></div><div class="meta-pill"><div class="lbl">Size</div><div class="val">'+(r.content_length/1024).toFixed(1)+'KB</div></div><div class="meta-pill"><div class="lbl">Words</div><div class="val">'+(r.meta?.word_count||'?')+'</div></div><div class="meta-pill"><div class="lbl">✅</div><div class="val" style="color:var(--green)">'+r.checks.filter(c=>c.status==='pass').length+'</div></div><div class="meta-pill"><div class="lbl">⚠️</div><div class="val" style="color:var(--yellow)">'+r.checks.filter(c=>c.status==='warning').length+'</div></div><div class="meta-pill"><div class="lbl">❌</div><div class="val" style="color:var(--red)">'+r.checks.filter(c=>c.status==='error').length+'</div></div></div>'}
-function renderChecks(c){document.getElementById('audit-checks').innerHTML=c.map(x=>{const p=x.max?Math.round((x.score||0)/x.max*100):0;return '<div class="check-card"><div class="check-head"><span class="check-name">'+x.name+'</span><span class="badge-s '+bsc(x.status)+'">'+x.status+'</span></div><div class="check-msg">'+x.message+'</div><div class="bar"><div class="bar-fill" style="width:'+p+'%;background:'+sc(p)+'"></div></div></div>'}).join('')}
+function renderChecks(c){document.getElementById('audit-checks').innerHTML=c.map(x=>{const p=x.max?Math.round((x.score||0)/x.max*100):0;return '<div class="check-card"><div class="check-head"><span class="check-name">'+esc(x.name)+'</span><span class="badge-s '+bsc(x.status)+'">'+x.status+'</span></div><div class="check-msg">'+esc(x.message)+'</div><div class="bar"><div class="bar-fill" style="width:'+p+'%;background:'+sc(p)+'"></div></div></div>'}).join('')}
 function renderSpeed(r){document.getElementById('audit-speed').innerHTML='<div class="grid">'+[{n:'Response',v:r.response_time_ms+'ms',s:r.response_time_ms<1000?'pass':'warning'},{n:'Size',v:(r.content_length/1024).toFixed(1)+'KB',s:r.content_length<200000?'pass':'warning'},{n:'Words',v:r.meta?.word_count||'0',s:(r.meta?.word_count||0)>300?'pass':'warning'},{n:'Images',v:r.meta?.total_images||'0',s:'pass'},{n:'No Alt',v:r.meta?.images_no_alt||'0',s:(r.meta?.images_no_alt||0)===0?'pass':'warning'},{n:'Links',v:r.meta?.total_links||'0',s:'pass'}].map(m=>'<div class="check-card"><div class="check-head"><span class="check-name">'+m.n+'</span><span class="badge-s '+bsc(m.s)+'">'+m.s+'</span></div><div class="check-msg" style="font-size:16px;font-weight:700">'+m.v+'</div></div>').join('')}</div>'}
-function renderSocial(m){const og=m?.og||{},tw=m?.twitter||{};document.getElementById('audit-social').innerHTML='<div class="card"><h3>🔍 Google</h3><div class="preview-card"><div class="p-title">'+(m?.title||'N/A')+'</div><div class="p-url">'+(m?.canonical||'')+'</div><div class="p-desc">'+(m?.description||'N/A')+'</div></div></div><div class="card"><h3>📘 Facebook</h3><div class="fb-preview"><div class="fb-body"><div class="fb-url">'+(og['og:url']||'')+'</div><div class="fb-title">'+(og['og:title']||m?.title||'')+'</div><div class="fb-desc">'+(og['og:description']||m?.description||'')+'</div></div></div></div><div class="card"><h3>🐦 Twitter</h3><div class="tw-preview"><div class="tw-body"><div class="tw-title">'+(tw['twitter:title']||m?.title||'')+'</div><div class="tw-desc">'+(tw['twitter:description']||m?.description||'')+'</div></div></div></div>'}
+function renderSocial(m){const og=m?.og||{},tw=m?.twitter||{};document.getElementById('audit-social').innerHTML='<div class="card"><h3>🔍 Google</h3><div class="preview-card"><div class="p-title">'+esc(m?.title||'N/A')+'</div><div class="p-url">'+esc(m?.canonical||'')+'</div><div class="p-desc">'+esc(m?.description||'N/A')+'</div></div></div><div class="card"><h3>📘 Facebook</h3><div class="fb-preview"><div class="fb-body"><div class="fb-url">'+esc(og['og:url']||'')+'</div><div class="fb-title">'+esc(og['og:title']||m?.title||'')+'</div><div class="fb-desc">'+esc(og['og:description']||m?.description||'')+'</div></div></div></div><div class="card"><h3>🐦 Twitter</h3><div class="tw-preview"><div class="tw-body"><div class="tw-title">'+esc(tw['twitter:title']||m?.title||'')+'</div><div class="tw-desc">'+esc(tw['twitter:description']||m?.description||'')+'</div></div></div></div>'}
 
 // AUDIT TABS
 function showPage(p,btn){
@@ -374,11 +374,11 @@ async function loadAIFixes(){
   show('🤖 Generating AI fixes...');
   try{
     cur.fixes=await(f('/api/ai-fixes',{url:cur.audit.url,results:cur.audit}));
-    let h='<div style="margin-bottom:10px"><div class="card" style="margin-bottom:6px"><b>Title:</b> '+(cur.fixes.optimized_title||'(same)')+'</div><div class="card"><b>Desc:</b> '+(cur.fixes.optimized_description||'(same)')+'</div></div>';
-    if(cur.fixes.keywords)h+='<div style="margin-bottom:10px"><b>Keywords:</b> '+cur.fixes.keywords.map(k=>'<span class="kw-tag primary">'+k+'</span>').join(' ')+'</div>';
-    if(cur.fixes.fixes)h+=cur.fixes.fixes.map(x=>'<div class="fix-card"><div class="fix-title">'+x.title+' <span class="pri '+x.priority+'">'+x.priority+'</span></div><div class="fix-desc">'+x.description+'</div>'+(x.code_fix?'<pre style="margin-top:4px">'+esc(x.code_fix)+'</pre>':'')+'</div>').join('');
+    let h='<div style="margin-bottom:10px"><div class="card" style="margin-bottom:6px"><b>Title:</b> '+esc(cur.fixes.optimized_title||'(same)')+'</div><div class="card"><b>Desc:</b> '+esc(cur.fixes.optimized_description||'(same)')+'</div></div>';
+    if(cur.fixes.keywords)h+='<div style="margin-bottom:10px"><b>Keywords:</b> '+cur.fixes.keywords.map(k=>'<span class="kw-tag primary">'+esc(k)+'</span>').join(' ')+'</div>';
+    if(cur.fixes.fixes)h+=cur.fixes.fixes.map(x=>'<div class="fix-card"><div class="fix-title">'+esc(x.title)+' <span class="pri '+x.priority+'">'+x.priority+'</span></div><div class="fix-desc">'+esc(x.description)+'</div>'+(x.code_fix?'<pre style="margin-top:4px">'+esc(x.code_fix)+'</pre>':'')+'</div>').join('');
     document.getElementById('audit-ai-fixes').innerHTML=h;
-    document.getElementById('audit-report').innerHTML='<p style="color:var(--muted);line-height:1.8;font-size:13px">'+(cur.fixes.seo_report||'')+'</p>';
+    document.getElementById('audit-report').innerHTML='<p style="color:var(--muted);line-height:1.8;font-size:13px">'+esc(cur.fixes.seo_report||'')+'</p>';
     toast('AI fixes generated','success');
   }catch(e){document.getElementById('audit-ai-fixes').innerHTML='<p style="color:var(--red)">'+esc(e.message)+'</p>';toast(e.message,'error')}
   hide();
@@ -438,8 +438,8 @@ async function loadGSCSummary(){
     const a=r.analytics||{};
     if(!a.error){
       document.getElementById('gsc-stats').innerHTML='<div class="gsc-stat"><div class="num">'+(a.total_clicks||0)+'</div><div class="lbl">Clicks (28d)</div></div><div class="gsc-stat"><div class="num">'+(a.total_impressions||0)+'</div><div class="lbl">Impressions (28d)</div></div><div class="gsc-stat"><div class="num">'+(a.avg_ctr||0)+'%</div><div class="lbl">Avg CTR</div></div><div class="gsc-stat"><div class="num">#'+(a.avg_position||'?')+'</div><div class="lbl">Avg Position</div></div>';
-      if(a.top_queries)document.getElementById('gsc-queries').innerHTML=a.top_queries.map(q=>'<div class="query-row"><span class="q-text">'+q.query+'</span><span class="q-val">'+q.clicks+' clicks</span><span class="q-val">#'+q.position+'</span></div>').join('');
-    }else{document.getElementById('gsc-stats').innerHTML='<p style="color:var(--muted);grid-column:1/-1">'+a.error+'</p>'}
+      if(a.top_queries)document.getElementById('gsc-queries').innerHTML=a.top_queries.map(q=>'<div class="query-row"><span class="q-text">'+esc(q.query)+'</span><span class="q-val">'+q.clicks+' clicks</span><span class="q-val">#'+q.position+'</span></div>').join('');
+    }else{document.getElementById('gsc-stats').innerHTML='<p style="color:var(--muted);grid-column:1/-1">'+esc(a.error)+'</p>'}
   }catch(e){toast(e.message,'error')}
   hide();
 }
@@ -517,7 +517,7 @@ async function runBulk(){
   try{
     const r=await(f('/api/bulk',{urls}));
     let h='<div class="card"><h3>📊 Results</h3>';
-    r.results.sort((a,b)=>b.score-a.score).forEach(s=>{h+='<div class="bulk-row"><div class="score-sm" style="border:2px solid '+sc(s.score)+';color:'+sc(s.score)+'">'+s.score+'</div><div style="flex:1"><b>'+s.url+'</b><div style="font-size:10px;color:var(--muted)">'+s.status_code+' • '+s.response_time_ms+'ms</div></div></div>'});
+    r.results.sort((a,b)=>b.score-a.score).forEach(s=>{h+='<div class="bulk-row"><div class="score-sm" style="border:2px solid '+sc(s.score)+';color:'+sc(s.score)+'">'+s.score+'</div><div style="flex:1"><b>'+esc(s.url)+'</b><div style="font-size:10px;color:var(--muted)">'+s.status_code+' • '+s.response_time_ms+'ms</div></div></div>'});
     document.getElementById('bulk-results').innerHTML=h+'</div>';
     document.getElementById('bulk-results').classList.remove('hidden');
     toast('Bulk analysis complete','success');
@@ -531,7 +531,7 @@ async function runDA(){
   try{
     const r=await(f('/api/domain-authority',{url}));
     const s=r.analysis?.score||0;
-    document.getElementById('da-results').innerHTML='<div class="card da-card"><div class="da-score" style="color:'+sc(s)+'">'+s+'</div><div style="font-size:13px;color:var(--muted)">'+(r.analysis?.verdict||'')+' — '+r.domain+'</div><div class="da-signals">'+(r.analysis?.signals||[]).map(x=>'<div style="color:'+(x.startsWith('✓')?'var(--green)':'var(--red)')+'">'+x+'</div>').join('')+'</div></div>';
+    document.getElementById('da-results').innerHTML='<div class="card da-card"><div class="da-score" style="color:'+sc(s)+'">'+s+'</div><div style="font-size:13px;color:var(--muted)">'+esc(r.analysis?.verdict||'')+' — '+esc(r.domain)+'</div><div class="da-signals">'+(r.analysis?.signals||[]).map(x=>'<div style="color:'+(x.startsWith('✓')?'var(--green)':'var(--red)')+'">'+esc(x)+'</div>').join('')+'</div></div>';
     document.getElementById('da-results').classList.remove('hidden');
   }catch(e){toast(e.message,'error')}
   hide();
@@ -546,7 +546,7 @@ async function addSchedule(){
 async function loadSchedule(){
   try{
     const r=await(fg('/api/schedule/list'));
-    document.getElementById('sched-list').innerHTML=(r.scans||[]).map(s=>'<div class="bulk-row"><div style="flex:1"><b>'+s.url+'</b><br><span style="font-size:10px;color:var(--muted)">'+s.interval+'</span></div></div>').join('')||'<p style="color:var(--muted);font-size:12px">No scans scheduled</p>';
+    document.getElementById('sched-list').innerHTML=(r.scans||[]).map(s=>'<div class="bulk-row"><div style="flex:1"><b>'+esc(s.url)+'</b><br><span style="font-size:10px;color:var(--muted)">'+esc(s.interval)+'</span></div></div>').join('')||'<p style="color:var(--muted);font-size:12px">No scans scheduled</p>';
   }catch(e){}
 }
 async function runScheduledNow(){
@@ -559,7 +559,7 @@ async function runScheduledNow(){
 async function loadHistory(){
   try{
     const r=await fg('/api/scan-history');
-    document.getElementById('history-list').innerHTML=(r.scans||[]).map(s=>'<div class="scan-item"><div class="score-sm" style="border:2px solid '+sc(s.score)+';color:'+sc(s.score)+'">'+s.score+'</div><div><b>'+s.url+'</b><br><span style="font-size:10px;color:var(--muted)">'+s.timestamp+'</span></div></div>').join('')||'<p style="color:var(--muted)">No history</p>';
+    document.getElementById('history-list').innerHTML=(r.scans||[]).map(s=>'<div class="scan-item"><div class="score-sm" style="border:2px solid '+sc(s.score)+';color:'+sc(s.score)+'">'+s.score+'</div><div><b>'+esc(s.url)+'</b><br><span style="font-size:10px;color:var(--muted)">'+esc(s.timestamp)+'</span></div></div>').join('')||'<p style="color:var(--muted)">No history</p>';
   }catch(e){}
 }
 </script>
